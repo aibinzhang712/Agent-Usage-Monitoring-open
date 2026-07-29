@@ -61,7 +61,13 @@ final class StatusBarController {
 
     private func quotaText(for quota: QuotaSnapshot?) -> String {
         guard let quota else { return "暂无数据" }
-        return "5小时 \(quota.fiveHourRemainingPercent)% · 1周 \(quota.weeklyRemainingPercent)%"
+        let reset = quota.weeklyResetAt.map { date in
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "MM-dd HH:mm"
+            return formatter.string(from: date)
+        } ?? "--"
+        return "1周 \(quota.weeklyRemainingPercent)% · 重置 \(reset)"
     }
 
     @objc private func setWorking() { delegate?.statusBarDidRequestState(.working) }

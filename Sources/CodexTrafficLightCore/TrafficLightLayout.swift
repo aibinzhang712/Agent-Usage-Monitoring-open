@@ -104,18 +104,18 @@ public struct TrafficLightLayout: Equatable, Sendable {
     }
 
     public static let `default`: TrafficLightLayout = {
-        let width = 116.0
-        let height = 388.0
-        let bodyInsetX = 16.0
-        let bodyInsetY = 12.0
-        let contentX = 24.0
-        let contentWidth = 68.0
-        let labelWidth = 30.0
+        let width = 420.0
+        let height = 700.0
+        let bodyInsetX = 18.0
+        let bodyInsetY = 16.0
+        let contentX = 36.0
+        let contentWidth = 100.0
+        let labelWidth = 38.0
         let gap = 4.0
         let valueWidth = contentWidth - labelWidth - gap
 
         func quotaRow(label: String, baseY: Double) -> TrafficLightQuotaRowLayout {
-            let textRect = TrafficLightRect(x: contentX, y: baseY + 5, width: contentWidth, height: 12)
+            let textRect = TrafficLightRect(x: contentX, y: baseY + 7, width: contentWidth, height: 18)
             return TrafficLightQuotaRowLayout(
                 label: label,
                 textRect: textRect,
@@ -126,7 +126,7 @@ public struct TrafficLightLayout: Equatable, Sendable {
                     width: valueWidth,
                     height: textRect.height
                 ),
-                progressRect: TrafficLightRect(x: contentX, y: baseY, width: contentWidth, height: 3)
+                progressRect: TrafficLightRect(x: contentX, y: baseY, width: contentWidth, height: 5)
             )
         }
 
@@ -138,22 +138,21 @@ public struct TrafficLightLayout: Equatable, Sendable {
                 width: width - bodyInsetX * 2,
                 height: height - bodyInsetY * 2
             ),
-            titleRect: TrafficLightRect(x: 0, y: height - 42, width: width, height: 24),
+            titleRect: TrafficLightRect(x: 0, y: height - 55, width: width, height: 30),
             lightCenters: [
-                .red: TrafficLightPoint(x: width / 2, y: height - 94),
-                .yellow: TrafficLightPoint(x: width / 2, y: height - 174),
-                .green: TrafficLightPoint(x: width / 2, y: 134)
+                .red: TrafficLightPoint(x: 110, y: 515),
+                .yellow: TrafficLightPoint(x: width / 2, y: 515),
+                .green: TrafficLightPoint(x: 310, y: 515)
             ],
-            statusRect: TrafficLightRect(x: 8, y: 62, width: width - 16, height: 22),
+            statusRect: TrafficLightRect(x: 28, y: 292, width: width - 56, height: 28),
             quotaRows: [
-                quotaRow(label: "5小时", baseY: 42),
-                quotaRow(label: "1周", baseY: 22)
+                quotaRow(label: "1周", baseY: 24)
             ],
-            lensGlowRadius: 42,
-            lensBulbRadius: 29,
-            minimumHudGap: 8,
-            bottomSafeInset: 6,
-            minimumPercentTextWidth: 30
+            lensGlowRadius: 46,
+            lensBulbRadius: 31,
+            minimumHudGap: 10,
+            bottomSafeInset: 8,
+            minimumPercentTextWidth: 42
         )
     }()
 

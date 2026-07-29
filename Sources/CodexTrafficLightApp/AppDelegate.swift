@@ -16,7 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, StatusBarControllerDel
     private var waitingBlinkStopTimer: Timer?
     private var idleTimer: Timer?
     private var quotaTimer: Timer?
+    private var sessionActivityTimer: Timer?
+    private var lastSessionActivity: CodexSessionActivity?
     private let quotaRefreshCoordinator = QuotaRefreshCoordinator()
+    private let resetFeedClient = ResetFeedClient()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences = preferencesStore.read()
@@ -27,11 +30,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, StatusBarControllerDel
         currentQuota = snapshot.quota
         currentState = snapshot.aggregateState == .quit ? .idle : snapshot.aggregateState
         apply(state: currentState, playPrompt: false, source: .startup)
+        refreshResetFeed()
 
         Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(pollStateTimerFired), userInfo: nil, repeats: true)
         blinkTimer = Timer.scheduledTimer(timeInterval: 0.52, target: self, selector: #selector(blinkTimerFired), userInfo: nil, repeats: true)
+        sessionActivityTimer = Timer.scheduledTimer(timeInterval: 0.8, target: self, selector: #selector(sessionActivityTimerFired), userInfo: nil, repeats: true)
         Timer.scheduledTimer(timeInterval: 1.5, target: self, selector: #selector(quotaTimerFired), userInfo: nil, repeats: false)
         quotaTimer = Timer.scheduledTimer(timeInterval: Defaults.appServerQuotaRefreshSeconds, target: self, selector: #selector(quotaTimerFired), userInfo: nil, repeats: true)
+        Timer.scheduledTimer(timeInterval: Defaults.resetFeedRefreshSeconds, target: self, selector: #selector(resetFeedTimerFired), userInfo: nil, repeats: true)
+    }
+
+    @objc private func resetFeedTimerFired() {
+        refreshResetFeed()
+    }
+
+    private func refreshResetFeed() {
+        resetFeedClient.fetch { [weak self] updates in
+            DispatchQueue.main.async {
+                self?.floatingWindow.view.latestReset = updates.first
+            }
+        }
     }
 
     private enum StateSource {
@@ -45,8 +63,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, StatusBarControllerDel
         pollState()
     }
 
+    @objc private func sessionActivityTimerFired() {
+        refreshStateFromSessionLog()
+    }
+
+    private func refreshStateFromSessionLog() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self, let activity = CodexSessionActivityReader.read() else { return }
+            DispatchQueue.main.async {
+                guard self.lastSessionActivity != activity else { return }
+                self.lastSessionActivity = activity
+                let taskID = "desktop-session:\(activity.fileURL.path)"
+                let snapshot = try? self.store.updateTask(
+                    taskID: taskID,
+                    state: activity.state,
+                    workspace: activity.fileURL.deletingLastPathComponent().path,
+                    source: "desktop-session-log",
+                    hookEventName: nil,
+                    message: "Codex desktop session: \(activity.state.rawValue)",
+                    now: activity.timestamp
+                )
+                guard let snapshot else { return }
+                self.currentQuota = snapshot.quota
+                self.apply(state: snapshot.aggregateState, playPrompt: true, source: .file)
+            }
+        }
+    }
+
     @objc private func quotaTimerFired() {
         refreshQuotaFromAppServer()
+    }
+
+    private func refreshQuotaFromLocalLogs() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            guard let local = CodexLocalLogQuotaReader.read(), let weekly = local.weeklyRemainingPercent else {
+                NSLog("[CodexTrafficLight] local quota unavailable")
+                return
+            }
+            NSLog("[CodexTrafficLight] local quota weekly=\\(weekly) fiveHour=\\(String(describing: local.fiveHourRemainingPercent))")
+            let previousFiveHour = StateStore().read().quota?.fiveHourRemainingPercent ?? 0
+            guard let snapshot = try? StateStore().updateQuota(
+                fiveHourPercent: local.fiveHourRemainingPercent ?? previousFiveHour,
+                weeklyPercent: weekly,
+                source: "local-session-log",
+                now: local.updatedAt,
+                weeklyResetAt: local.weeklyResetAt
+            ) else { return }
+            DispatchQueue.main.async {
+                self.currentQuota = snapshot.quota
+                self.updateStatusOnly()
+            }
+        }
     }
 
     private func refreshQuotaFromAppServer() {
@@ -81,6 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, StatusBarControllerDel
             AppDelegate.appendQuotaLog(line)
         }
         quotaRefreshCoordinator.endRefresh(success: false)
+
+        guard let local = CodexLocalLogQuotaReader.read(),
+              let weekly = local.weeklyRemainingPercent else { return }
+        let previousFiveHour = currentQuota?.fiveHourRemainingPercent ?? 0
+        guard let snapshot = try? StateStore().updateQuota(
+            fiveHourPercent: local.fiveHourRemainingPercent ?? previousFiveHour,
+            weeklyPercent: weekly,
+            source: "local-session-log",
+            now: local.updatedAt,
+            weeklyResetAt: local.weeklyResetAt
+        ) else { return }
+        currentQuota = snapshot.quota
+        updateStatusOnly()
     }
 
     private nonisolated static func appendQuotaLog(_ line: String) {
@@ -235,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, StatusBarControllerDel
     private func terminate() {
         soundController.stopAll()
         quotaTimer?.invalidate()
+        sessionActivityTimer?.invalidate()
         NSApp.terminate(nil)
     }
 }

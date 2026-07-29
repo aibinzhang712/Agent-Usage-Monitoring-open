@@ -68,24 +68,28 @@ public struct QuotaSnapshot: Codable, Equatable {
     public var weeklyRemainingPercent: Int
     public var source: String
     public var updatedAt: Date
+    public var weeklyResetAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case fiveHourRemainingPercent = "five_hour_remaining_percent"
         case weeklyRemainingPercent = "weekly_remaining_percent"
         case source
         case updatedAt = "updated_at"
+        case weeklyResetAt = "weekly_reset_at"
     }
 
     public init(
         fiveHourRemainingPercent: Int,
         weeklyRemainingPercent: Int,
         source: String,
-        updatedAt: Date
+        updatedAt: Date,
+        weeklyResetAt: Date? = nil
     ) {
         self.fiveHourRemainingPercent = min(100, max(0, fiveHourRemainingPercent))
         self.weeklyRemainingPercent = min(100, max(0, weeklyRemainingPercent))
         self.source = source
         self.updatedAt = updatedAt
+        self.weeklyResetAt = weeklyResetAt
     }
 }
 
@@ -165,7 +169,16 @@ public enum Defaults {
            seconds > 0 {
             return seconds
         }
-        return 5 * 60
+        return 30
+    }()
+
+    public static let resetFeedRefreshSeconds: TimeInterval = {
+        if let raw = ProcessInfo.processInfo.environment["CODEX_LIGHT_RESET_FEED_REFRESH_SECONDS"],
+           let seconds = TimeInterval(raw),
+           seconds > 0 {
+            return seconds
+        }
+        return 30 * 60
     }()
 }
 

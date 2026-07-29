@@ -91,14 +91,16 @@ public final class StateStore {
         fiveHourPercent: Int,
         weeklyPercent: Int,
         source: String,
-        now: Date = Date()
+        now: Date = Date(),
+        weeklyResetAt: Date? = nil
     ) throws -> StateSnapshot {
         var snapshot = read().pruningExpiredDone(now: now)
         snapshot.quota = QuotaSnapshot(
             fiveHourRemainingPercent: fiveHourPercent,
             weeklyRemainingPercent: weeklyPercent,
             source: source,
-            updatedAt: now
+            updatedAt: now,
+            weeklyResetAt: weeklyResetAt
         )
         snapshot.aggregateState = snapshot.computedAggregate(now: now)
         snapshot.updatedAt = now

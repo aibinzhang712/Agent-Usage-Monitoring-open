@@ -867,6 +867,47 @@ func testQuotaRefreshCoordinatorThrottlesRepeatedFailureLogs() throws {
     try expectEqual(afterSuccess != nil, true, "success should reset failure throttle")
 }
 
+func testLocalLogQuotaUsesLatestCanonicalCodexWeeklyValue() throws {
+    func tokenCount(timestamp: String, limitID: String, usedPercent: Double, resetAt: Int) -> Data {
+        Data(
+            """
+            {"timestamp":"\(timestamp)","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"\(limitID)","primary":{"used_percent":\(usedPercent),"window_minutes":10080,"resets_at":\(resetAt)},"secondary":null}}}
+            """.utf8
+        )
+    }
+
+    let quota = CodexLocalLogQuotaReader.read(
+        fromJSONLines: [
+            tokenCount(timestamp: "2026-07-27T16:38:59.872Z", limitID: "codex", usedPercent: 83, resetAt: 1_785_679_075),
+            tokenCount(timestamp: "2026-07-28T07:39:43.113Z", limitID: "codex_bengalfox", usedPercent: 0, resetAt: 1_785_829_176),
+            tokenCount(timestamp: "2026-07-28T07:40:03.918Z", limitID: "codex", usedPercent: 5, resetAt: 1_785_816_638)
+        ],
+        now: Date(timeIntervalSince1970: 1_785_224_000)
+    )
+
+    try expectEqual(quota?.weeklyRemainingPercent, 95, "local reader should use latest canonical Codex weekly value")
+    try expectEqual(
+        quota?.weeklyResetAt,
+        Date(timeIntervalSince1970: 1_785_816_638),
+        "local reader should keep reset time from selected latest Codex value"
+    )
+}
+
+func testLocalLogQuotaIgnoresAlternateModelWithoutCanonicalValue() throws {
+    let line = Data(
+        """
+        {"timestamp":"2026-07-28T07:39:43.113Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex_bengalfox","primary":{"used_percent":0,"window_minutes":10080,"resets_at":1785829176},"secondary":null}}}
+        """.utf8
+    )
+
+    let quota = CodexLocalLogQuotaReader.read(
+        fromJSONLines: [line],
+        now: Date(timeIntervalSince1970: 1_785_224_000)
+    )
+
+    try expectEqual(quota == nil, true, "alternate model quota should not replace the canonical Codex weekly value")
+}
+
 let tests: [(String, () throws -> Void)] = [
     ("waiting wins over working and done", testWaitingTaskWinsOverWorkingAndDone),
     ("working wins without waiting", testWorkingWinsWhenNoWaitingTaskExists),
@@ -906,7 +947,9 @@ let tests: [(String, () throws -> Void)] = [
     ("app-server quota collector retries and succeeds", testAppServerQuotaCollectorRetriesTwiceAndSucceedsOnThirdAttempt),
     ("app-server quota collector exhausts retries", testAppServerQuotaCollectorFailsAfterThreeAttemptsAndPreservesQuota),
     ("quota refresh coordinator prevents concurrent refreshes", testQuotaRefreshCoordinatorPreventsConcurrentRefreshes),
-    ("quota refresh coordinator throttles repeated logs", testQuotaRefreshCoordinatorThrottlesRepeatedFailureLogs)
+    ("quota refresh coordinator throttles repeated logs", testQuotaRefreshCoordinatorThrottlesRepeatedFailureLogs),
+    ("local log quota selects latest canonical weekly value", testLocalLogQuotaUsesLatestCanonicalCodexWeeklyValue),
+    ("local log quota ignores alternate-only model value", testLocalLogQuotaIgnoresAlternateModelWithoutCanonicalValue)
 ]
 
 var failures = 0

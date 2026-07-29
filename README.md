@@ -9,7 +9,8 @@ Codex Traffic Light MXP 是一个 macOS 菜单栏和悬浮交通灯工具，用�
 - Codex Hooks 集成：根据 Codex 的 hook 事件自动更新任务状态。
 - 命令行控制：可手动设置状态、查询状态、清空状态或退出应用。
 - 多任务聚合：多个 Codex 任务同时存在时，按优先级显示最需要关注的状态。
-- 剩余额度展示：浮窗底部可显示 Codex 5 小时和 1 周剩余额度百分比。
+- 剩余额度展示：竖向浮窗中显示 Codex 1 周剩余额度百分比和下次重置时间。
+- Tibo 动态：从 codex-resets.com 获取最新一条重置公告，展示英文原文和中文摘要，点击可打开原文。
 
 ## 状态说明
 
@@ -117,7 +118,7 @@ codex-light-mxp quota --stdin --json
 - `quota --five-hour <0-100> --weekly <0-100>`：更新浮窗底部显示的 Codex 5 小时和 1 周剩余额度百分比。
 - `quota --stdin`：从标准输入读取 JSON，提取 `five_hour_remaining_percent` / `weekly_remaining_percent` 或 `fiveHourRemainingPercent` / `weeklyRemainingPercent`。
 
-App 启动后会自动尝试采集一次额度，之后每 5 分钟轮询一次。采集依赖 Codex CLI 的实验性 `app-server` 协议；如果 Codex 升级导致协议变化或网络波动，采集失败时会保留上一次额度，不会清空现有显示。
+App 启动后会立即采集一次额度，之后默认每 30 秒通过 Codex app-server 主动读取一次；接口失败时回退到本地会话日志，并保留上一次有效值。动态公告启动时立即读取，之后默认每 30 分钟刷新一次，可通过 `CODEX_LIGHT_RESET_FEED_REFRESH_SECONDS` 调整。
 
 `quota --app-server` 会为 Codex app-server 冷启动留出更宽的时间：
 
