@@ -1,15 +1,19 @@
-# Codex Traffic Light MXP
+# Codex Pulse
 
-Codex Traffic Light MXP 是一个 macOS 菜单栏和悬浮交通灯工具，用颜色提示 Codex 当前状态：正在执行、等待你处理、已完成或空闲。
+Codex Pulse 是一个 macOS 菜单栏与桌面悬浮状态助手，用三色信号提示 Codex 当前状态，同时展示实时额度、下次重置时间和 Tibo 最新动态。
+
+项目定位：**Codex Pulse = Codex 状态脉搏 + 额度监控 + 重置动态**。
+
+应用界面使用 `Codex Pulse` 品牌名；底层可执行文件和命令行名称仍保留 `codex-light-mxp`，用于兼容已有 Hooks 和脚本。
 
 ## 功能概览
 
-- 菜单栏状态灯：常驻 macOS 菜单栏，方便快速查看状态。
-- 悬浮交通灯：在桌面上显示更醒目的状态提示。
+- 菜单栏状态入口：常驻 macOS 菜单栏，快速查看 Codex 当前状态和额度。
+- Codex Pulse 悬浮面板：在桌面显示科技感三色状态信号。
 - Codex Hooks 集成：根据 Codex 的 hook 事件自动更新任务状态。
 - 命令行控制：可手动设置状态、查询状态、清空状态或退出应用。
 - 多任务聚合：多个 Codex 任务同时存在时，按优先级显示最需要关注的状态。
-- 剩余额度展示：竖向浮窗中显示 Codex 1 周剩余额度百分比和下次重置时间。
+- 实时额度展示：竖向面板中显示 Codex 1 周剩余额度百分比和下次重置时间。
 - Tibo 动态：从 codex-resets.com 获取最新一条重置公告，展示英文原文和中文摘要，点击可打开原文。
 
 ## 状态说明
@@ -58,7 +62,7 @@ Codex Traffic Light MXP 是一个 macOS 菜单栏和悬浮交通灯工具，用�
 .build/release/CodexTrafficLightApp
 ```
 
-启动后，macOS 菜单栏会出现 Codex 状态灯。红灯或绿灯时会自动显示悬浮交通灯；黄灯默认只在菜单栏显示，减少打扰。
+启动后，macOS 菜单栏会出现 Codex Pulse 状态入口。红灯或绿灯时会自动显示 Codex Pulse 悬浮面板；黄灯默认只在菜单栏显示，减少打扰。
 
 ## 安装命令行工具
 
@@ -68,7 +72,7 @@ Codex Traffic Light MXP 是一个 macOS 菜单栏和悬浮交通灯工具，用�
 ./install-global-command.command
 ```
 
-脚本会先执行 release 构建，然后把命令软链接安装到：
+脚本会先执行 release 构建，然后把 Codex Pulse 的命令行工具软链接安装到：
 
 ```text
 ~/.codex/bin/codex-light-mxp
@@ -81,7 +85,7 @@ Codex Traffic Light MXP 是一个 macOS 菜单栏和悬浮交通灯工具，用�
 export PATH="$HOME/.codex/bin:$PATH"
 ```
 
-## 命令行用法
+## Codex Pulse 命令行用法
 
 常用命令：
 
@@ -127,11 +131,11 @@ App 启动后会立即采集一次额度，之后默认每 30 秒通过 Codex ap
 - 失败后会重试 2 次，总共最多尝试 3 次。
 - 每次尝试都会重新启动独立的 `codex app-server --stdio` 进程。
 
-## 接入 Codex Hooks
+## Codex Pulse 接入 Codex Hooks
 
 把 `Docs/hooks.example.toml` 中的配置复制到 `~/.codex/config.toml`，然后在 Codex 中运行 `/hooks`，检查并信任这些 hook 命令。
 
-本项目要求 hook 命令使用新名称：
+Codex Pulse 当前要求 hook 命令使用以下兼容名称：
 
 ```text
 codex-light-hook-mxp
@@ -196,7 +200,7 @@ tail -n 50 "$HOME/Library/Application Support/CodexTrafficLight/quota-mxp.log"
 
 App 后台自动采集失败时只写日志，不会弹窗、不改灯色，也不会把旧额度改成 `--`。相同失败 10 分钟内最多记录一次；错误类型变化或下一次成功后再次失败，会重新记录。
 
-本工具不会读取 Codex 私有数据库、私有日志或 auth token。app-server 不可用时，可以临时用 `codex-light-mxp quota --five-hour 72 --weekly 48` 手动写入。
+Codex Pulse 不会读取 Codex 私有数据库、私有日志或 auth token。app-server 不可用时，可以临时用 `codex-light-mxp quota --five-hour 72 --weekly 48` 手动写入。
 
 排查 Codex 是否真的触发 hook 时，可以查看最近的 hook 日志：
 
@@ -244,7 +248,7 @@ CODEX_TRAFFIC_LIGHT_STATE_PATH="$STATE" codex-light-mxp status
 
 预期最后一次 `status` 输出 `waiting`。
 
-## 开机自启
+## Codex Pulse 开机自启
 
 安装开机自启：
 
