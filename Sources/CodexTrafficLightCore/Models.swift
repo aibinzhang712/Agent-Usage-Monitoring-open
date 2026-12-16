@@ -1,3 +1,4 @@
+// Modified in this fork on 2026-10-29; see README.md for the customization summary.
 import Foundation
 
 public enum LightState: String, Codable, Equatable, CaseIterable, CustomStringConvertible, Sendable {
@@ -118,10 +119,10 @@ public struct StateSnapshot: Codable, Equatable {
     }
 
     public func computedAggregate(now: Date = Date(), doneTTL: TimeInterval = Defaults.doneAutoIdleSeconds) -> LightState {
-        if tasks.values.contains(where: { $0.state == .waiting }) {
+        if tasks.values.contains(where: { $0.state == .waiting && now.timeIntervalSince($0.updatedAt) <= Defaults.waitingStaleSeconds }) {
             return .waiting
         }
-        if tasks.values.contains(where: { $0.state == .working }) {
+        if tasks.values.contains(where: { $0.state == .working && now.timeIntervalSince($0.updatedAt) <= Defaults.workingStaleSeconds }) {
             return .working
         }
         let hasRecentDone = tasks.values.contains { task in
@@ -132,12 +133,12 @@ public struct StateSnapshot: Codable, Equatable {
 
     public func pruningExpiredDone(now: Date = Date(), doneTTL: TimeInterval = Defaults.doneAutoIdleSeconds) -> StateSnapshot {
         let activeTasks = tasks.filter { _, task in
-            guard task.state == .done else { return true }
-            return now.timeIntervalSince(task.updatedAt) <= doneTTL
+            let ttl = task.state == .done ? doneTTL : Defaults.expirationSeconds(for: task.state)
+            return now.timeIntervalSince(task.updatedAt) <= ttl
         }
         return StateSnapshot(
             aggregateState: StateSnapshot(aggregateState: aggregateState, updatedAt: updatedAt, quota: quota, tasks: activeTasks).computedAggregate(now: now, doneTTL: doneTTL),
-            updatedAt: now,
+            updatedAt: updatedAt,
             quota: quota,
             tasks: activeTasks
         )
@@ -145,6 +146,19 @@ public struct StateSnapshot: Codable, Equatable {
 }
 
 public enum Defaults {
+    // Generous liveness windows: long tools remain active; abandoned states cannot last forever.
+    public static let workingStaleSeconds: TimeInterval = 6 * 60 * 60
+    public static let waitingStaleSeconds: TimeInterval = 24 * 60 * 60
+
+    public static func expirationSeconds(for state: LightState) -> TimeInterval {
+        switch state {
+        case .done: return doneAutoIdleSeconds
+        case .working: return workingStaleSeconds
+        case .waiting: return waitingStaleSeconds
+        case .idle, .quit: return 0
+        }
+    }
+
     public static let doneAutoIdleSeconds: TimeInterval = {
         if let raw = ProcessInfo.processInfo.environment["CODEX_LIGHT_DONE_IDLE_SECONDS"],
            let seconds = TimeInterval(raw),
@@ -163,23 +177,6 @@ public enum Defaults {
         return 10
     }()
 
-    public static let appServerQuotaRefreshSeconds: TimeInterval = {
-        if let raw = ProcessInfo.processInfo.environment["CODEX_LIGHT_APP_SERVER_QUOTA_REFRESH_SECONDS"],
-           let seconds = TimeInterval(raw),
-           seconds > 0 {
-            return seconds
-        }
-        return 30
-    }()
-
-    public static let resetFeedRefreshSeconds: TimeInterval = {
-        if let raw = ProcessInfo.processInfo.environment["CODEX_LIGHT_RESET_FEED_REFRESH_SECONDS"],
-           let seconds = TimeInterval(raw),
-           seconds > 0 {
-            return seconds
-        }
-        return 30 * 60
-    }()
 }
 
 public enum CommandContract {

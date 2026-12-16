@@ -114,10 +114,16 @@ public enum CodexLocalLogQuotaReader {
     }
 
     private static func window(_ value: Any?) -> Window? {
-        guard let object = value as? [String: Any], let used = object["used_percent"] as? NSNumber else { return nil }
+        guard let object = value as? [String: Any],
+              let used = object["used_percent"] as? NSNumber,
+              used.doubleValue.isFinite else { return nil }
         let duration = (object["window_minutes"] as? NSNumber)?.intValue
-        let resetAt = (object["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
-        return Window(duration: duration, remaining: min(100, max(0, Int((100 - used.doubleValue).rounded()))), resetAt: resetAt)
+        let resetAt = (object["resets_at"] as? NSNumber).flatMap {
+            let ts = $0.doubleValue
+            return ts.isFinite && ts > 0 && ts <= 253_402_300_799 ? Date(timeIntervalSince1970: ts) : nil
+        }
+        let remaining = Int(min(100.0, max(0.0, (100 - used.doubleValue).rounded())))
+        return Window(duration: duration, remaining: remaining, resetAt: resetAt)
     }
 
     private static func files(in root: URL) -> [URL] {

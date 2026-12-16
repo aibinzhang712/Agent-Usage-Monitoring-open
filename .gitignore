@@ -12,3 +12,11 @@ state.json
 preferences.json
 hook-mxp.log
 quota-mxp.log
+
+# Local-only probes and machine-specific maintenance notes
+/work/
+/维护位置说明-*.md
+*.log
+.env
+.env.*
+!.env.example

@@ -9,7 +9,9 @@ export SWIFTPM_CACHE_PATH="$DIR/.build/swiftpm-cache"
 
 swift build -c release
 
+BUILD_DIR="$(swift build -c release --show-bin-path)"
+
 echo "Built:"
-echo "  .build/release/CodexTrafficLightApp"
-echo "  .build/release/codex-light-mxp"
-echo "  .build/release/codex-light-hook-mxp"
+echo "  $BUILD_DIR/CodexTrafficLightApp"
+echo "  $BUILD_DIR/codex-light-mxp"
+echo "  $BUILD_DIR/codex-light-hook-mxp"

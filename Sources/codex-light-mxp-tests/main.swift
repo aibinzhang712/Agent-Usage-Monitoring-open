@@ -1,3 +1,4 @@
+// Modified in this fork on 2026-10-29; see README.md for the customization summary.
 import Foundation
 import CodexTrafficLightCore
 
@@ -213,7 +214,7 @@ func testStateStoreClearAndIdleTaskRemoval() throws {
         message: "needs approval",
         now: now
     )
-    try expectEqual(store.read().aggregateState, .waiting, "waiting task should make aggregate waiting")
+    try expectEqual(store.read(now: now).aggregateState, .waiting, "waiting task should make aggregate waiting")
 
     _ = try store.updateTask(
         taskID: "task-1",
@@ -224,8 +225,8 @@ func testStateStoreClearAndIdleTaskRemoval() throws {
         message: nil,
         now: now.addingTimeInterval(1)
     )
-    try expectEqual(store.read().tasks.isEmpty, true, "idle should remove one task")
-    try expectEqual(store.read().aggregateState, .idle, "idle after removing last task")
+    try expectEqual(store.read(now: now).tasks.isEmpty, true, "idle should remove one task")
+    try expectEqual(store.read(now: now).aggregateState, .idle, "idle after removing last task")
 
     _ = try store.updateTask(
         taskID: "task-2",
@@ -237,8 +238,8 @@ func testStateStoreClearAndIdleTaskRemoval() throws {
         now: now.addingTimeInterval(2)
     )
     _ = try store.clear(now: now.addingTimeInterval(3))
-    try expectEqual(store.read().tasks.isEmpty, true, "clear should remove all tasks")
-    try expectEqual(store.read().aggregateState, .idle, "clear should set aggregate idle")
+    try expectEqual(store.read(now: now).tasks.isEmpty, true, "clear should remove all tasks")
+    try expectEqual(store.read(now: now).aggregateState, .idle, "clear should set aggregate idle")
 }
 
 func testStateFileUsesPlannedJSONKeys() throws {
@@ -443,7 +444,7 @@ func testHookBridgeUpdatesTaskAndQuotaFromPayload() throws {
         store: store,
         now: Date(timeIntervalSince1970: 8_000)
     )
-    let snapshot = store.read()
+    let snapshot = store.read(now: Date(timeIntervalSince1970: 8_000))
 
     try expectEqual(result.quotaSummary, "71/47", "hook bridge should report quota summary")
     try expectEqual(snapshot.aggregateState, .working, "hook bridge should preserve task mapping")
@@ -483,7 +484,7 @@ func testHookBridgeQuotaOnlyEventDoesNotCreateTask() throws {
         store: store,
         now: now.addingTimeInterval(1)
     )
-    let snapshot = store.read()
+    let snapshot = store.read(now: now)
 
     try expectEqual(result.updatedTask, false, "quota-only event should not update a task")
     try expectEqual(snapshot.tasks.count, 1, "quota-only event should not create a task")
@@ -908,7 +909,17 @@ func testLocalLogQuotaIgnoresAlternateModelWithoutCanonicalValue() throws {
     try expectEqual(quota == nil, true, "alternate model quota should not replace the canonical Codex weekly value")
 }
 
-let tests: [(String, () throws -> Void)] = [
+if CommandLine.arguments.contains("--benchmark-sessions") { runSessionBenchmark(); exit(0) }
+
+if CommandLine.arguments.contains("--probe-usage") { try probeUsage(); exit(0) }
+
+let tests: [(String, () throws -> Void)] = sessionActivityTests + [
+    ("VPN current subscription metadata and credential scope", testVPNSubscriptionMetadata),
+    ("VPN userinfo header, units, expiry and overflow", testVPNUsageHeaders),
+    ("Muse paid/free quota parsing and malformed responses", testMuseUsageParsing),
+    ("usage display windows and missing data", testUsageDisplayWindows),
+    ("quota reset countdown boundaries", testResetCountdown),
+    ("quota transport reaps child and bounds timeouts", testQuotaTransportReapsChild),
     ("waiting wins over working and done", testWaitingTaskWinsOverWorkingAndDone),
     ("working wins without waiting", testWorkingWinsWhenNoWaitingTaskExists),
     ("recent done wins", testRecentDoneWinsWhenNoWaitingOrWorkingTaskExists),

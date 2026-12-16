@@ -82,11 +82,14 @@ public enum QuotaExtractor {
             return integer
         }
         if let number = value as? NSNumber {
-            return Int(number.doubleValue)
+            let doubleValue = number.doubleValue
+            guard doubleValue.isFinite else { return nil }
+            return Int(min(100.0, max(0.0, doubleValue)))
         }
         if let string = value as? String,
-           let number = Double(string.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            return Int(number)
+           let number = Double(string.trimmingCharacters(in: .whitespacesAndNewlines)),
+           number.isFinite {
+            return Int(min(100.0, max(0.0, number)))
         }
         return nil
     }

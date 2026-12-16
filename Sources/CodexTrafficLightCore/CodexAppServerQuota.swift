@@ -1,4 +1,6 @@
+// Modified in this fork on 2026-10-29; see README.md for the customization summary.
 import Foundation
+import Darwin
 
 public indirect enum CodexAppServerQuotaError: Error, CustomStringConvertible {
     case invalidJSON
@@ -126,8 +128,11 @@ public enum CodexAppServerQuotaMapper {
     }
 
     private static func remainingPercent(fromUsedPercent usedPercent: Double) -> Int {
-        let remaining = Int((100 - usedPercent).rounded())
-        return min(100, max(0, remaining))
+        guard usedPercent.isFinite else {
+            return 0
+        }
+        let clamped = min(100.0, max(0.0, (100 - usedPercent).rounded()))
+        return Int(clamped)
     }
 }
 
@@ -182,7 +187,7 @@ public enum CodexAppServerJSONRPCFramer {
 
     public static func resultData(forID id: Int, in messages: [Data]) throws -> Data {
         for message in messages {
-            guard let object = try JSONSerialization.jsonObject(with: message) as? [String: Any],
+            guard let object = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any],
                   let responseID = object["id"] as? Int,
                   responseID == id else {
                 continue
@@ -244,7 +249,7 @@ public enum CodexAppServerJSONRPCLineCodec {
 
     public static func resultData(forID id: Int, in messages: [Data]) throws -> Data {
         for message in messages {
-            guard let object = try JSONSerialization.jsonObject(with: message) as? [String: Any],
+            guard let object = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any],
                   let responseID = object["id"] as? Int,
                   responseID == id else {
                 continue
@@ -367,6 +372,11 @@ public struct ProcessCodexAppServerTransport: CodexAppServerTransport {
         process.standardError = error
 
         let responseBuffer = LockedDataBuffer()
+        let errorBuffer = LockedDataBuffer()
+        error.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if !chunk.isEmpty { errorBuffer.append(chunk) }
+        }
         output.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
             guard !chunk.isEmpty else { return }
@@ -378,6 +388,20 @@ public struct ProcessCodexAppServerTransport: CodexAppServerTransport {
         } catch {
             output.fileHandleForReading.readabilityHandler = nil
             throw CodexAppServerQuotaError.launchFailed(String(describing: error))
+        }
+
+        // Every return and thrown error closes pipes and reaps this short-lived child.
+        defer {
+            output.fileHandleForReading.readabilityHandler = nil
+            error.fileHandleForReading.readabilityHandler = nil
+            try? input.fileHandleForWriting.close()
+            if process.isRunning { process.terminate() }
+            let deadline = Date().addingTimeInterval(0.5)
+            while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            process.waitUntilExit()
+            try? output.fileHandleForReading.close()
+            try? error.fileHandleForReading.close()
         }
 
         let initialize = try CodexAppServerJSONRPCLineCodec.encodeRequest(
@@ -399,17 +423,19 @@ public struct ProcessCodexAppServerTransport: CodexAppServerTransport {
 
         let initializeDeadline = Date().addingTimeInterval(initializeTimeout)
         var initialized = false
-        while Date() < initializeDeadline {
-            if let messages = try? CodexAppServerJSONRPCLineCodec.decodeMessages(from: responseBuffer.snapshot()),
-               (try? CodexAppServerJSONRPCLineCodec.resultData(forID: 1, in: messages)) != nil {
-                initialized = true
-                break
+        while Date() < initializeDeadline && process.isRunning {
+            if let messages = try? CodexAppServerJSONRPCLineCodec.decodeMessages(from: responseBuffer.snapshot()) {
+                do {
+                    _ = try CodexAppServerJSONRPCLineCodec.resultData(forID: 1, in: messages)
+                    initialized = true
+                    break
+                } catch let error as CodexAppServerQuotaError {
+                    if case .appServerReturnedError = error { throw error }
+                } catch {}
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
         guard initialized else {
-            output.fileHandleForReading.readabilityHandler = nil
-            process.terminate()
             throw CodexAppServerQuotaError.initializeTimedOut(timeout: initializeTimeout)
         }
 
@@ -419,21 +445,20 @@ public struct ProcessCodexAppServerTransport: CodexAppServerTransport {
         try input.fileHandleForWriting.write(contentsOf: read)
 
         let readDeadline = Date().addingTimeInterval(rateLimitsTimeout)
-        while Date() < readDeadline {
+        while Date() < readDeadline && process.isRunning {
             let currentBuffer = responseBuffer.snapshot()
 
-            if let messages = try? CodexAppServerJSONRPCLineCodec.decodeMessages(from: currentBuffer),
-               let result = try? CodexAppServerJSONRPCLineCodec.resultData(forID: 2, in: messages) {
-                output.fileHandleForReading.readabilityHandler = nil
-                process.terminate()
-                return result
+            if let messages = try? CodexAppServerJSONRPCLineCodec.decodeMessages(from: currentBuffer) {
+                do {
+                    return try CodexAppServerJSONRPCLineCodec.resultData(forID: 2, in: messages)
+                } catch let error as CodexAppServerQuotaError {
+                    if case .appServerReturnedError = error { throw error }
+                } catch {}
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
 
-        output.fileHandleForReading.readabilityHandler = nil
-        process.terminate()
-        let stderr = String(data: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let stderr = String(data: errorBuffer.snapshot(), encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if let stderr, !stderr.isEmpty {
             throw CodexAppServerQuotaError.processFailed(stderr)
@@ -502,7 +527,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
 
     func append(_ chunk: Data) {
         lock.lock()
-        data.append(chunk)
+        if data.count < 2_000_000 { data.append(chunk.prefix(2_000_000 - data.count)) }
         lock.unlock()
     }
 

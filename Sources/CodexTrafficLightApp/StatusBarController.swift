@@ -1,103 +1,218 @@
+// Modified in this fork on 2026-10-29; see README.md for the customization summary.
 import Cocoa
+import Combine
 import CodexTrafficLightCore
 
 @MainActor
 protocol StatusBarControllerDelegate: AnyObject {
-    func statusBarDidRequestState(_ state: LightState)
     func statusBarDidRequestClear()
-    func statusBarDidRequestToggleFloatingWindow()
-    func statusBarDidRequestToggleMute()
     func statusBarDidRequestQuit()
 }
 
 @MainActor
-final class StatusBarController {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+final class StatusBarController: NSObject {
+    private let item = NSStatusBar.system.statusItem(withLength: 24)
+    private let mark = CloudStatusMark()
+    private let usage: UsagePanelModel
+    private let preferences: PanelPreferences
+    private var subscriptions = Set<AnyCancellable>()
+    private var notch: NotchUsageController?
+    private var panel: UsagePanelWindow?
+    private let interaction = PanelInteraction()
+    private lazy var hoverTrigger = HoverPanelTrigger { [weak self] in
+        guard let self, let button = self.item.button, let window = button.window else { return }
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        guard rect.contains(NSEvent.mouseLocation), NSEvent.pressedMouseButtons & 1 == 0 else { return }
+        if self.interaction.hover() == .open { self.showPanel() }
+    }
     weak var delegate: StatusBarControllerDelegate?
     private var state: LightState = .idle
-    private var muted = false
-    private var quota: QuotaSnapshot?
+    private var appearanceState: LightState?
+    private var completedSinceLastRun = false
 
-    init() {
-        item.button?.imagePosition = .imageOnly
-        rebuildMenu()
-    }
-
-    func apply(state: LightState, muted: Bool, quota: QuotaSnapshot?) {
-        self.state = state
-        self.muted = muted
-        self.quota = quota
-        item.button?.image = makeStatusImage(state: state)
-        item.button?.toolTip = tooltipText(state: state, quota: quota)
-        rebuildMenu()
-    }
-
-    private func rebuildMenu() {
-        let menu = NSMenu()
-        menu.addItem(withTitle: "当前：\(state.label)", action: nil, keyEquivalent: "")
-        menu.addItem(withTitle: "额度：\(quotaText(for: quota))", action: nil, keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "显示/隐藏红绿灯", action: #selector(toggleFloatingWindow), keyEquivalent: "")
-        menu.addItem(withTitle: muted ? "恢复提示音" : "静音提示音", action: #selector(toggleMute), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "黄灯：正在干活", action: #selector(setWorking), keyEquivalent: "")
-        menu.addItem(withTitle: "绿灯：完成验收", action: #selector(setDone), keyEquivalent: "")
-        menu.addItem(withTitle: "红灯：等你回复", action: #selector(setWaiting), keyEquivalent: "")
-        menu.addItem(withTitle: "全暗：空闲", action: #selector(setIdle), keyEquivalent: "")
-        menu.addItem(withTitle: "清空失联任务", action: #selector(clear), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "")
-        for item in menu.items {
-            item.target = self
+    init(preferences: PanelPreferences, usage: UsagePanelModel? = nil) {
+        self.preferences = preferences
+        self.usage = usage ?? UsagePanelModel()
+        super.init()
+        if let button = item.button {
+            button.title = ""
+            button.image = nil
+            button.wantsLayer = true
+            button.setAccessibilityLabel("用量助手")
+            mark.frame = button.bounds
+            mark.autoresizingMask = [.width, .height]
+            button.addSubview(mark)
         }
-        item.menu = menu
+        updateStatusAppearance()
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+        // Handle the press before a hover timer can fire during a held click.
+        item.button?.sendAction(on: .leftMouseDown)
+        mark.onHoverChanged = { [weak self] inside in
+            guard let self else { return }
+            if self.panel == nil { self.hoverTrigger.pointerChanged(isInside: inside) }
+            else { self.hoverTrigger.cancel() }
+        }
+
+        notch = NotchUsageController(usage: self.usage, preferences: preferences,
+            clear: { [weak self] in self?.clear() }, quit: { [weak self] in self?.quit() })
+        notch?.availabilityChanged = { [weak self] visible in
+            self?.item.isVisible = !visible
+        }
+        preferences.$displayMode.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.updateDisplayMode()
+        }.store(in: &subscriptions)
+        preferences.$trackCodexActivity.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.updateStatusAppearance()
+        }.store(in: &subscriptions)
+        updateDisplayMode()
     }
 
-    private func tooltipText(state: LightState, quota: QuotaSnapshot?) -> String {
-        let base = "Codex 红绿灯：\(state.label)"
-        guard let quota else { return base }
-        return "\(base) · \(quotaText(for: quota))"
+    private func updateDisplayMode() {
+        hoverTrigger.cancel()
+        panel?.close()
+        interaction.dismiss()
+        notch?.setEnabled(preferences.displayMode == .notch)
+        item.isVisible = !(notch?.isVisible ?? false)
     }
 
-    private func quotaText(for quota: QuotaSnapshot?) -> String {
-        guard let quota else { return "暂无数据" }
-        let reset = quota.weeklyResetAt.map { date in
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "MM-dd HH:mm"
-            return formatter.string(from: date)
-        } ?? "--"
-        return "1周 \(quota.weeklyRemainingPercent)% · 重置 \(reset)"
+    func apply(state: LightState) {
+        let changed = self.state != state
+        self.state = state
+        if state == .done { completedSinceLastRun = true }
+        if state == .working || state == .waiting { completedSinceLastRun = false }
+        if changed || appearanceState == nil { updateStatusAppearance() }
+        updateAccessibility()
     }
 
-    @objc private func setWorking() { delegate?.statusBarDidRequestState(.working) }
-    @objc private func setDone() { delegate?.statusBarDidRequestState(.done) }
-    @objc private func setWaiting() { delegate?.statusBarDidRequestState(.waiting) }
-    @objc private func setIdle() { delegate?.statusBarDidRequestState(.idle) }
+    func presentEntry() {
+        if notch?.isVisible == true { notch?.expand(); return }
+        if let panel {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            _ = interaction.click()
+            showPanel()
+        }
+    }
+
+    @objc private func togglePanel() {
+        hoverTrigger.cancel()
+        switch interaction.click() {
+        case .open: showPanel()
+        case .keepOpen: break
+        case .close: panel?.close()
+        }
+    }
+
+    private func showPanel() {
+        guard panel == nil, let button = item.button else { return }
+        let panel = UsagePanelWindow(model: usage, preferences: preferences,
+            clear: { [weak self] in self?.clear() }, quit: { [weak self] in self?.quit() })
+        panel.onDismiss = { [weak self] in
+            self?.hoverTrigger.cancel()
+            self?.panel = nil
+            self?.interaction.dismiss()
+        }
+        self.panel = panel
+        panel.present(from: button)
+        usage.refresh()
+    }
+
     @objc private func clear() { delegate?.statusBarDidRequestClear() }
-    @objc private func toggleFloatingWindow() { delegate?.statusBarDidRequestToggleFloatingWindow() }
-    @objc private func toggleMute() { delegate?.statusBarDidRequestToggleMute() }
     @objc private func quit() { delegate?.statusBarDidRequestQuit() }
 
-    private func makeStatusImage(state: LightState) -> NSImage {
-        let size = NSSize(width: 34, height: 18)
-        let image = NSImage(size: size)
-        image.lockFocus()
-        NSColor.clear.setFill()
-        NSRect(origin: .zero, size: size).fill()
+    private func updateStatusAppearance() {
+        appearanceState = state
+        let displayState: LightState = preferences.trackCodexActivity
+            ? (state == .idle && completedSinceLastRun ? .done : state) : .idle
+        mark.apply(state: displayState)
+        usage.state = displayState
+        updateAccessibility()
+    }
 
-        let lights: [(LightState, NSColor, CGFloat)] = [
-            (.waiting, NSColor(hex: "#f3423b"), 7),
-            (.working, NSColor(hex: "#ffd441"), 17),
-            (.done, NSColor(hex: "#55d34d"), 27)
-        ]
-        for (lightState, color, x) in lights {
-            let active = state == lightState
-            color.withAlphaComponent(active ? 1.0 : 0.20).setFill()
-            NSBezierPath(ovalIn: NSRect(x: x - 5, y: 4, width: 10, height: 10)).fill()
+    private func updateAccessibility() {
+        item.button?.toolTip = preferences.trackCodexActivity
+            ? "用量助手 · Codex 任务：\(state.label)" : "用量助手 · Codex、Muse 与 VPN 用量"
+        item.button?.setAccessibilityValue(preferences.trackCodexActivity ? state.label : "用量监测")
+    }
+}
+
+/// Neutral usage bars. Only the Codex task badge animates.
+@MainActor
+private final class CloudStatusMark: NSView {
+    var onHoverChanged: ((Bool) -> Void)?
+    private var hoverTrackingArea: NSTrackingArea?
+    private let badge = CAShapeLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        setAccessibilityElement(false)
+        layer?.addSublayer(badge)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHoverChanged?(true) }
+    override func mouseExited(with event: NSEvent) { onHoverChanged?(false) }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        badge.frame = bounds
+        badge.path = CGPath(ellipseIn: CGRect(x: 20.0, y: bounds.midY + 5.0, width: 3.5, height: 3.5), transform: nil)
+        CATransaction.commit()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.setFill()
+        let base = bounds.midY - 7
+        for (x, height) in [(4.0, 7.5), (9.5, 14.0), (15.0, 10.5)] {
+            NSBezierPath(roundedRect: NSRect(x: x, y: base, width: 3, height: height), xRadius: 1, yRadius: 1).fill()
         }
-        image.unlockFocus()
-        image.isTemplate = false
-        return image
+    }
+
+    func apply(state: LightState) {
+        let color: NSColor
+        switch state {
+        case .working: color = NSColor(calibratedRed: 82/255, green: 210/255, blue: 115/255, alpha: 1)
+        case .waiting: color = NSColor(calibratedRed: 243/255, green: 66/255, blue: 59/255, alpha: 1)
+        case .done: color = NSColor(calibratedRed: 180/255, green: 108/255, blue: 255/255, alpha: 1)
+        case .idle, .quit: color = .clear
+        }
+        badge.removeAnimation(forKey: "breathing")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        badge.fillColor = color.cgColor
+        badge.opacity = 1
+        badge.isHidden = state == .idle || state == .quit
+        CATransaction.commit()
+        if state == .working || state == .waiting {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1.0
+            pulse.toValue = 0.4
+            pulse.duration = 1.65
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            badge.add(pulse, forKey: "breathing")
+        }
+        needsLayout = true
     }
 }

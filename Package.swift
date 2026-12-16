@@ -1,4 +1,5 @@
 // swift-tools-version: 6.0
+// Modified in this fork on 2026-10-29; see README.md for the customization summary.
 
 import PackageDescription
 
@@ -18,7 +19,8 @@ let package = Package(
         .target(name: "CodexTrafficLightCore"),
         .executableTarget(
             name: "CodexTrafficLightApp",
-            dependencies: ["CodexTrafficLightCore"]
+            dependencies: ["CodexTrafficLightCore"],
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "codex-light-mxp",
