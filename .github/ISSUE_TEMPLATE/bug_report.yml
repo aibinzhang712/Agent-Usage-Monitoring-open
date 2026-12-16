@@ -1,0 +1,59 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior / 反馈 Bug 或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do NOT include real VPN subscription URLs, cookies, or account tokens in your report.
+        反馈前请确认已隐藏或移除真实 VPN 订阅链接、Cookie 或账号令牌等隐私信息。
+  - type: input
+    id: version
+    attributes:
+      label: App Version / 应用版本
+      placeholder: e.g. 1.5.23
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS Version & Chip / 系统版本与芯片
+      placeholder: e.g. macOS 15.x / macOS 26.x, Apple M4 (Built-in Notch / External Display)
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Area / 涉及模块
+      options:
+        - Menu Bar Panel / 菜单栏面板
+        - Notch Mode / 刘海屏模式
+        - Codex Quota / Codex 额度
+        - Codex Activity Monitor / Codex 工作状态
+        - Muse Quota / Muse 额度
+        - VPN Subscription (Clash Verge Rev) / VPN 订阅
+        - Packaging & Autostart / 打包与自启
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior / 预期行为与实际现象
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Logs or Screenshots / 脱敏日志或截图（可选）
+      placeholder: Paste sanitized error messages or drag screenshots here.

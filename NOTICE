@@ -1,0 +1,39 @@
+Usage Assistant (Agent-Usage-Monitoring-open)
+Copyright 2026 aibin zhang and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------------
+Upstream Attribution
+--------------------------------------------------------------------------------
+
+This project is a customized derivative of Codex Pulse:
+  https://github.com/lb08111/codex-pulse
+  Licensed under the Apache License, Version 2.0.
+  Upstream commit history and Apache-2.0 licensing are preserved.
+
+--------------------------------------------------------------------------------
+Third-Party Notices & Inspirations
+--------------------------------------------------------------------------------
+
+1. CodexBar Artwork & Service Icon Vector Paths
+   Source: https://github.com/steipete/CodexBar
+   Copyright (c) 2026 Peter Steinberger
+   License: MIT License
+   Full license text is included at:
+     Sources/CodexTrafficLightApp/Resources/CodexBar-artwork-LICENSE.txt
+   Additional asset provenance details are documented in:
+     Sources/CodexTrafficLightApp/Resources/SOURCE.md
+
+2. Interaction & Design References (Independent Implementations)
+   - notch-limits (https://github.com/matheusm/notch-limits)
+   - CodexIsland (https://github.com/ericjypark/codex-island)
+
+--------------------------------------------------------------------------------
+Trademark Notice
+--------------------------------------------------------------------------------
+
+OpenAI, ChatGPT, Codex, Muse (muse.ai), and Clash Verge Rev names, logos, and
+trademarks are the property of their respective owners. This project is an
+independent, community-maintained macOS utility and is not officially affiliated
+with, endorsed by, or sponsored by any of these organizations.
